@@ -88,12 +88,17 @@ unavailable. The local installation's custom map and clock feature are a
 separate experimental extension, not evidence that factory firmware serves
 those addresses. Existing entity history is not deleted.
 
-The library changes belong in `ThyMYthOS/python-stiebel-eltron`, branch
-`codex/wpm2-165`. The integration branch requires that library change and
-must be tested as a bundled beta until a supporting library release is
-adopted by Home Assistant. The production dependency/version was deliberately
-not changed to an unpublished release. Do not install this source branch
-with the unmodified PyPI 0.11.0 library.
+This branch contains the modified `pystiebeleltron` library itself, including
+model 165 support. It replaces the unmodified PyPI 0.11.0 package; it does not
+require that package alongside it.
+
+For Home Assistant, the matching
+[Stiebel ISG integration branch](https://github.com/fredmoro/stiebel_eltron_isg_component/tree/codex/wpm2-165)
+requires this modified library. The warning about using the unmodified PyPI
+0.11.0 library applies to installing that HA integration, not to installing
+this library branch. Use the integration's bundled beta package, which includes
+the matching library. A future upstream library release will allow the
+integration to depend on a published package instead.
 
 Public evidence consists of register addresses, representative scalar values
 and synthetic tests. No vendor firmware, object databases, credentials,

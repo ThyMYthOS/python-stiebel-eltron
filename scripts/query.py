@@ -28,6 +28,7 @@ from modbus_connection.model import Component
 from pystiebeleltron import ControllerModel, StiebelEltronModbusError, UnknownControllerModelError, get_controller_model
 from pystiebeleltron.lwz import LwzStiebelEltronAPI
 from pystiebeleltron.wpm import WpmStiebelEltronAPI
+from pystiebeleltron.wpm2 import Wpm2StiebelEltronAPI
 from pystiebeleltron.wpm3 import Wpm3StiebelEltronAPI
 from pystiebeleltron.wpm3i import Wpm3iStiebelEltronAPI
 
@@ -37,6 +38,7 @@ Api = WpmStiebelEltronAPI | Wpm3StiebelEltronAPI | Wpm3iStiebelEltronAPI | LwzSt
 # register map the ISG serves, which is not what the name suggests for every
 # model: an LWZ_R290 (THZ with ISG Connect) answers the WPM map, not the LWZ one.
 API_BY_MODEL: dict[ControllerModel, type[Api]] = {
+    ControllerModel.WPM_2: Wpm2StiebelEltronAPI,
     ControllerModel.LWZ: LwzStiebelEltronAPI,
     ControllerModel.LWZ_x04_SOL: LwzStiebelEltronAPI,
     ControllerModel.WPM_3: Wpm3StiebelEltronAPI,

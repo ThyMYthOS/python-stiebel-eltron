@@ -98,6 +98,7 @@ class ControllerModel(Enum):
     LWZ = 103
     LWZ_x04_SOL = 104
 
+    WPM_2 = 165
     WPM_3 = 390
     WPM_3i = 391
     WPMsystem = 449

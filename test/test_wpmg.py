@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from modbus_connection import IllegalDataAddressError
+from modbus_connection import IllegalDataAddressError, ServerDeviceBusyError
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit
 
 from pystiebeleltron.wpmg import WpmGAlarms, WpmGStiebelEltronAPI, WpmGSystemState, WpmGSystemValues
@@ -137,7 +137,7 @@ async def test_api_is_read_only() -> None:
     await api.async_update()
     for component in (api.system_values, api.system_state, api.alarms):
         for name in component.declared_fields:
-            with pytest.raises(Exception):  # noqa: B017, PT011 - any refusal is fine, as long as nothing is written
+            with pytest.raises(AttributeError, match="read-only|writable"):
                 await component.write(name, 0)
     assert writes == []
 
@@ -177,3 +177,99 @@ async def test_refused_required_block_fails_the_poll() -> None:
     api = WpmGStiebelEltronAPI(RefusingUnit(range(6000, 6001)))
     with pytest.raises(IllegalDataAddressError):
         await api.async_update()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        # Only one word carries the marker: a real count, not unavailable.
+        ((0, 0x8000), 0x8000),
+        ((0x8000, 0), 0x80000000),
+        ((0xFFFF, 0xFFFF), 0xFFFFFFFF),
+    ],
+)
+async def test_operating_hours_edge_words(words: tuple[int, int], expected: int) -> None:
+    unit = RefusingUnit()
+    unit.input.update({6049: words[0], 6050: words[1]})
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    assert api.system_values.operating_hours_compressor == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("raw", "expected"), [(0, False), (1, True), (2, None), (0x8000, None)])
+async def test_flag_outside_zero_and_one_reads_unknown(raw: int, expected: bool | None) -> None:
+    unit = RefusingUnit()
+    unit.input[6030] = raw  # sg_ready_input_1
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    assert api.system_values.sg_ready_input_1 is expected
+
+
+@pytest.mark.asyncio
+async def test_line_voltages_use_their_documented_scales() -> None:
+    unit = RefusingUnit()
+    unit.input.update({6111: 23012, 6114: 3998, 6119: 1250})
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    values = api.system_values
+    assert values.l1_n_voltage == pytest.approx(230.12)  # data type 7, hundredths
+    assert values.l1_l2_voltage == pytest.approx(399.8)  # data type 2, tenths
+    assert values.l3_power_consumption == 1250  # data type 6, whole watts
+
+
+@pytest.mark.asyncio
+async def test_later_state_run_refused_drops_the_whole_block() -> None:
+    # The device answers the first System State runs and refuses only the last one.
+    unit = RefusingUnit(range(7699, 7700))
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    assert api.dropped_optional_components == ("WpmGSystemState",)
+    assert all(getattr(api.system_state, name) is None for name in api.system_state.declared_fields)
+    assert api.alarms.level_3_notification_heating_circuit_2_temperature is True
+
+
+@pytest.mark.asyncio
+async def test_both_optional_blocks_refused_in_one_poll() -> None:
+    unit = RefusingUnit(range(7499, 9063))
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    assert api.dropped_optional_components == ("WpmGSystemState", "WpmGAlarms")
+    assert api.system_values.brine_inlet_temperature == pytest.approx(23.7)
+
+
+@pytest.mark.asyncio
+async def test_busy_optional_block_fails_the_poll_and_is_kept() -> None:
+    # Only an illegal-address refusal drops a block; a transient error must not.
+    unit = RefusingUnit()
+    unit.fail_read(7699, ServerDeviceBusyError(), register_type="input")
+    api = WpmGStiebelEltronAPI(unit)
+    with pytest.raises(ServerDeviceBusyError):
+        await api.async_update()
+    assert api.dropped_optional_components == ()
+
+    unit.fail_read(7699, None, register_type="input")
+    await api.async_update()
+    assert api.dropped_optional_components == ()
+    assert api.system_state.control_signal_brine_pump is True
+
+
+@pytest.mark.asyncio
+async def test_async_read_raw_returns_the_declared_input_words() -> None:
+    capture = _capture()
+    api = WpmGStiebelEltronAPI(RefusingUnit())
+    raw = await api.async_read_raw()
+    assert set(raw) == {"input"}
+    assert raw["input"][6020] == 2370
+    assert raw["input"][6050] == 2199
+    assert set(raw["input"]) == {address for address, _, _, _ in capture["rows"]} | set(HOURS)
+
+
+@pytest.mark.asyncio
+async def test_async_read_raw_skips_a_refused_optional_block() -> None:
+    api = WpmGStiebelEltronAPI(RefusingUnit(ALARMS))
+    raw = await api.async_read_raw()
+    assert api.dropped_optional_components == ("WpmGAlarms",)
+    assert not set(raw["input"]) & set(ALARMS)
+    assert raw["input"][6020] == 2370

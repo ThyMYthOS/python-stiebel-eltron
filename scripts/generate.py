@@ -223,7 +223,6 @@ _REGISTER_RANGES: dict[str, tuple[float, float]] = {
     "7": (-327.67, 327.67),
     "6": (0, 65535),
     "8": (0, 65535),
-    "U32": (0, 4294967295),
 }
 
 # Not a Stiebel data type: an unsigned 32-bit counter over two words, high word
@@ -255,14 +254,14 @@ def _field_factory(row: list[str], cols: Columns, *, writable: bool, nan: str = 
     name, data_type, unit = row[cols.name_col], row[cols.data_type_col], row[cols.unit_col]
     unit_arg = f', unit="{unit}"' if unit else ""
     low, high = _number(row[cols.min_col]), _number(row[cols.max_col])
-    if data_type not in _REGISTER_RANGES:
-        raise ValueError(f"unhandled data type {data_type!r} for {name!r}")
-    writable_arg = f", writable={_write_validator(data_type, low, high)}" if writable else ""
     wire = int(row[0]) - 1
     if data_type == "U32":
         if writable:
             raise ValueError(f"{name!r}: 32-bit counters are read-only")
         return f"uint32({wire}, nan=0x80008000{unit_arg})"
+    if data_type not in _REGISTER_RANGES:
+        raise ValueError(f"unhandled data type {data_type!r} for {name!r}")
+    writable_arg = f", writable={_write_validator(data_type, low, high)}" if writable else ""
     if data_type == "2":
         return f"gauge({wire}, 0.1, nan={nan}{unit_arg}{writable_arg})"
     if data_type == "7":
@@ -311,9 +310,15 @@ def _read_rows(api_path: Path, block: Block) -> list[list[str]]:
 def _addresses(rows: list[list[str]], cols: Columns) -> set[int]:
     """Return the wire addresses represented by CSV rows, including repeats and both words of a wide value."""
     addresses: set[int] = set()
+    wide: set[int] = set()  # words a multi-register value already claims
     for row in rows:
         width = _WIDE_TYPES.get(row[cols.data_type_col], 1)
-        addresses.update(range(int(row[0]) - 1, int(row[0]) - 1 + width))
+        words = set(range(int(row[0]) - 1, int(row[0]) - 1 + width))
+        if words & wide or (width > 1 and words & addresses):
+            raise ValueError(f"row {row[0]} {row[cols.name_col]!r} overlaps the words of a 32-bit value")
+        addresses |= words
+        if width > 1:
+            wide |= words
     return addresses
 
 
@@ -507,20 +512,25 @@ def _ranges_by_space(components: list[Component]) -> dict[str, tuple[tuple[int, 
     return {space: _coalesce({(address, address) for address in space_addresses}) for space, space_addresses in addresses.items()}
 
 
-def _imports(controller: Controller, components: list[Component]) -> list[str]:
-    """The import lines the rendered module needs, given what it uses."""
+def _imports(controller: Controller, components: list[Component], sub_components: list[SubComponent]) -> list[str]:
+    """The import lines the rendered module needs, given what it uses.
+
+    Field lines of the repeated sub-components count too: a factory used only
+    inside a repeating group still has to be imported.
+    """
+    lines = [line for component in components for line in component.fields] + [line for sub in sub_components for line in sub.fields]
     model = ["Component", "gauge", "integer", "Raw"]
-    if any("boolean(" in line for component in components for line in component.fields):
+    if any("boolean(" in line for line in lines):
         model.append("boolean")
     if any(component.repeats for component in components):
         model.append("repeating_group")
-    if any("uint32(" in line for component in components for line in component.fields):
+    if any("uint32(" in line for line in lines):
         model.append("uint32")
     local = ["UNAVAILABLE"]
     if any(block.energy for block in controller.blocks):
         local.append("scaled_sum")
     for validator in ("in_range", "whole_in_range"):
-        if any(f"={validator}(" in line for component in components for line in component.fields):
+        if any(f"={validator}(" in line for line in lines):
             local.append(validator)
 
     lines = []
@@ -571,7 +581,7 @@ def build(controller: Controller, root: Path) -> dict[str, object]:
         component.ranges_const = _ranges_const(controller, component.register_space)
 
     return {
-        "imports": _imports(controller, components),
+        "imports": _imports(controller, components, sub_components),
         "range_lines": [f"{_ranges_const(controller, space)} = {ranges[space]!r}" for space in sorted(ranges)],
         "operating_mode": controller.operating_mode,
         "lwz_helpers": controller.operating_mode,

@@ -136,7 +136,9 @@ def main(argv: list[str] | None = None) -> int:
     code = 1
     try:
         with output:
-            code = asyncio.run(_run(args, output))
+            result = asyncio.run(_run(args, output))
+        # Count the run as done only once the report is flushed and closed.
+        code = result
     finally:
         # A failed or interrupted run leaves no partial report behind.
         if code:

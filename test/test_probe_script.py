@@ -2,10 +2,12 @@
 
 import argparse
 import asyncio
+import errno
 import importlib.util
 import io
 import time
 from pathlib import Path
+from typing import IO, Any
 
 import pytest
 from modbus_connection import ModbusConnectionError
@@ -102,3 +104,56 @@ def test_existing_report_is_kept_when_creating_fails(tmp_path: Path) -> None:
     report.write_text("earlier run", encoding="utf-8")
     assert script.main(["192.0.2.1", "--output", str(report)]) == 1
     assert report.read_text(encoding="utf-8") == "earlier run"
+
+
+def test_successful_run_keeps_the_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async def finish(args: argparse.Namespace, output: object) -> int:
+        output.write('{"poll": "wpm3i"}')  # type: ignore[attr-defined]
+        return 0
+
+    monkeypatch.setattr(script, "_run", finish)
+    report = tmp_path / "report.json"
+    assert script.main(["192.0.2.1", "--output", str(report)]) == 0
+    assert report.read_text(encoding="utf-8") == '{"poll": "wpm3i"}'
+
+
+class FailingCloseFile:
+    """A report file whose close fails after a run that wrote it, as on a full disk."""
+
+    def __init__(self, file: IO[str]) -> None:
+        self._file = file
+
+    def write(self, text: str) -> int:
+        return self._file.write(text)
+
+    def __enter__(self) -> "FailingCloseFile":
+        return self
+
+    def __exit__(self, exc_type: type[BaseException] | None, *exc: object) -> None:
+        self._file.close()
+        if exc_type is None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def test_report_that_fails_to_close_is_removed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    report = tmp_path / "report.json"
+    finished = False
+
+    async def finish(args: argparse.Namespace, output: object) -> int:
+        nonlocal finished
+        output.write("{")  # type: ignore[attr-defined]
+        finished = True
+        return 0
+
+    real_open = Path.open
+
+    def open_failing_close(self: Path, *args: Any, **kwargs: Any) -> Any:
+        file = real_open(self, *args, **kwargs)
+        return FailingCloseFile(file) if self == report else file
+
+    monkeypatch.setattr(script, "_run", finish)
+    monkeypatch.setattr(Path, "open", open_failing_close)
+    with pytest.raises(OSError, match="No space left"):
+        script.main(["192.0.2.1", "--output", str(report)])
+    assert finished
+    assert not report.exists()

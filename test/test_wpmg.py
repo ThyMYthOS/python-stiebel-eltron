@@ -237,6 +237,7 @@ async def test_later_state_run_refused_drops_the_whole_block() -> None:
     reads_before = len(unit.read_events)
     await api.async_update()
     later = {address for event in unit.read_events[reads_before:] for address in range(event.address, event.address + event.count)}
+    assert {6020, 9046} <= later  # the second poll still reads System Values and Alarms
     assert later.isdisjoint(STATE)
     assert all(getattr(api.system_state, name) is None for name in api.system_state.declared_fields)
 
@@ -254,7 +255,12 @@ async def test_both_optional_blocks_refused_in_one_poll() -> None:
     reads_before = len(unit.read_events)
     await api.async_update()
     later = {address for event in unit.read_events[reads_before:] for address in range(event.address, event.address + event.count)}
+    assert 6020 in later  # the second poll still reads System Values
     assert later.isdisjoint(range(7499, 9063))
+    declared = {address for low, high in WPMG_INPUT_RANGES for address in range(low, high + 1)}
+    assert all(set(range(event.address, event.address + event.count)) <= declared for event in unit.read_events)
+    for block in (api.system_state, api.alarms):
+        assert all(getattr(block, name) is None for name in block.declared_fields)
 
 
 @pytest.mark.asyncio

@@ -223,7 +223,16 @@ _REGISTER_RANGES: dict[str, tuple[float, float]] = {
     "7": (-327.67, 327.67),
     "6": (0, 65535),
     "8": (0, 65535),
+    "U32": (0, 4294967295),
 }
+
+# Not a Stiebel data type: an unsigned 32-bit counter over two words, high word
+# first. The WPM G map uses it for its operating hours, whose word order was
+# measured on two units in pail23/stiebel_eltron_isg_component#684 because the
+# manual prints the words the other way round. The CSV row carries the high
+# word's address; the low word follows it. An unserved counter answers 0x8000 in
+# both words.
+_WIDE_TYPES = {"U32": 2}
 
 
 def _write_validator(data_type: str, low: float | None, high: float | None) -> str:
@@ -250,6 +259,10 @@ def _field_factory(row: list[str], cols: Columns, *, writable: bool, nan: str = 
         raise ValueError(f"unhandled data type {data_type!r} for {name!r}")
     writable_arg = f", writable={_write_validator(data_type, low, high)}" if writable else ""
     wire = int(row[0]) - 1
+    if data_type == "U32":
+        if writable:
+            raise ValueError(f"{name!r}: 32-bit counters are read-only")
+        return f"uint32({wire}, nan=0x80008000{unit_arg})"
     if data_type == "2":
         return f"gauge({wire}, 0.1, nan={nan}{unit_arg}{writable_arg})"
     if data_type == "7":
@@ -295,9 +308,13 @@ def _read_rows(api_path: Path, block: Block) -> list[list[str]]:
         return list(csv.reader(handle))[1:]
 
 
-def _addresses(rows: list[list[str]]) -> set[int]:
-    """Return the wire addresses represented by CSV rows, including repeats."""
-    return {int(row[0]) - 1 for row in rows}
+def _addresses(rows: list[list[str]], cols: Columns) -> set[int]:
+    """Return the wire addresses represented by CSV rows, including repeats and both words of a wide value."""
+    addresses: set[int] = set()
+    for row in rows:
+        width = _WIDE_TYPES.get(row[cols.data_type_col], 1)
+        addresses.update(range(int(row[0]) - 1, int(row[0]) - 1 + width))
+    return addresses
 
 
 def _match_repeat(suffix: str, repeats: list[Repeat]) -> tuple[Repeat, int] | None:
@@ -354,7 +371,7 @@ def _plain_component(block: Block, rows: list[list[str]], controller: Controller
         f"{controller.type}{class_name(block.name)}",
         field_attr(block.name),
         block.space,
-        addresses=_addresses(rows),
+        addresses=_addresses(rows, cols),
     )
     groups: dict[str, dict[int, list[list[str]]]] = {repeat.attr: {} for repeat in block.repeats}
     seen: set[str] = set()
@@ -430,7 +447,7 @@ def _energy_component(block: Block, rows: list[list[str]], controller: Controlle
         f"{controller.type}{class_name(block.name)}",
         field_attr(block.name),
         block.space,
-        addresses=_addresses(rows),
+        addresses=_addresses(rows, cols),
     )
     seen: set[str] = set()
 
@@ -497,6 +514,8 @@ def _imports(controller: Controller, components: list[Component]) -> list[str]:
         model.append("boolean")
     if any(component.repeats for component in components):
         model.append("repeating_group")
+    if any("uint32(" in line for component in components for line in component.fields):
+        model.append("uint32")
     local = ["UNAVAILABLE"]
     if any(block.energy for block in controller.blocks):
         local.append("scaled_sum")

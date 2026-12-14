@@ -14,6 +14,11 @@ from pystiebeleltron.wpmg import WpmGAlarms, WpmGStiebelEltronAPI, WpmGSystemSta
 CAPTURE = Path(__file__).parent / "fixtures" / "wpmg_primary_capture.json"
 ALARMS = range(8999, 9063)
 STATE = range(7499, 7700)
+# Operating hours were not part of the alpha 3 poll. These are the words a
+# second unit returned in #684 (issuecomment-7468302806): compressor 2199 h,
+# DHW 1417 h, external additional heater 14 h, each high word first.
+HOURS = {6049: 0, 6050: 2199, 6051: 0, 6052: 1417, 6053: 0, 6054: 14}
+HOURS_FIELDS = {"operating_hours_compressor", "operating_hours_dhw", "operating_hours_external_additional_heater"}
 
 
 def _capture() -> dict:
@@ -26,6 +31,7 @@ class RefusingUnit(MockModbusUnit):
     def __init__(self, refused: range | None = None) -> None:
         super().__init__(MockModbusConnection(), 1)
         self.input.update({address: raw for address, _, raw, _ in _capture()["rows"]})
+        self.input.update(HOURS)
         self.refused = refused
 
     async def read_input_registers(self, address: int, count: int) -> list[int]:
@@ -41,7 +47,7 @@ async def test_public_capture_replays_every_declared_field() -> None:
     rows = capture["rows"]
     by_address = {address: (field, raw, expected) for address, field, raw, expected in rows}
     assert len(rows) == len(by_address) == 149
-    assert {field for _, field, _, _ in rows} == {
+    assert {field for _, field, _, _ in rows} | {f"system_values.{name}" for name in HOURS_FIELDS} == {
         f"{component}.{name}"
         for component, model in (
             ("system_values", WpmGSystemValues),
@@ -57,12 +63,13 @@ async def test_public_capture_replays_every_declared_field() -> None:
     api = WpmGStiebelEltronAPI(unit)
     await api.async_update()
 
-    # Same request plan as alpha 3: eleven FC04 reads covering exactly the declared words.
-    assert len(unit.read_events) == 11
+    # The alpha 3 request plan plus one FC04 read for the operating hours, covering exactly the declared words.
+    assert len(unit.read_events) == 12
     assert all(event.register_type == "input" for event in unit.read_events)
     read_addresses = {address for event in unit.read_events for address in range(event.address, event.address + event.count)}
-    assert read_addresses == set(by_address)
-    assert set(capture["scan_only_addresses"]).isdisjoint(read_addresses)
+    assert read_addresses == set(by_address) | set(HOURS)
+    # The hours were scan-only in alpha 3; two units have since confirmed their word order.
+    assert (set(capture["scan_only_addresses"]) - set(HOURS)).isdisjoint(read_addresses)
     assert writes == []
     assert api.dropped_optional_components == ()
 
@@ -82,6 +89,43 @@ async def test_public_capture_replays_every_declared_field() -> None:
     assert by_address[6105] == ("system_values.supercooling", 65201, -3.35)
     assert by_address[7505] == ("system_state.control_signal_brine_pump", 1, True)
     assert by_address[9046] == ("alarms.level_3_notification_heating_circuit_2_temperature", 1, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        # Second unit in #684: matches the ISG web interface.
+        ((0, 2199, 0, 1417, 0, 14), (2199, 1417, 14)),
+        # First unit in #684 (issuecomment-6696756180): matches the Genesis display, heater 0 h.
+        ((0, 91, 0, 38, 0, 0), (91, 38, 0)),
+        # High word first: 1 * 65536 + 5.
+        ((1, 5, 0, 0, 0, 0), (65541, 0, 0)),
+        # An unserved counter answers 0x8000 in both words.
+        ((0x8000, 0x8000, 0, 1, 0, 2), (None, 1, 2)),
+    ],
+)
+async def test_operating_hours_are_high_word_first(words: tuple[int, ...], expected: tuple[int | None, ...]) -> None:
+    unit = RefusingUnit()
+    unit.input.update(dict(zip(range(6049, 6055), words, strict=True)))
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    values = api.system_values
+    assert (values.operating_hours_compressor, values.operating_hours_dhw, values.operating_hours_external_additional_heater) == expected
+
+
+@pytest.mark.asyncio
+async def test_running_compressor_values_from_the_second_unit() -> None:
+    # #684 (issuecomment-7468302806): the start delay counted down 335 -> 23,
+    # the compressor read 4165 and 300 while running.
+    unit = RefusingUnit()
+    unit.input.update({6124: 335, 6125: 300, 6127: 4165})
+    api = WpmGStiebelEltronAPI(unit)
+    await api.async_update()
+    values = api.system_values
+    assert values.start_delay_remaining_time == 335
+    assert values.current_output_stage_compressor == pytest.approx(3.0)
+    assert values.percentage_compressor_speed == pytest.approx(41.65)
 
 
 @pytest.mark.asyncio

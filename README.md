@@ -23,6 +23,7 @@ You need to have [Python](https://www.python.org) installed.
   * LWZ304
   * Tecalor THZ 7.1 IBC Topline with ISG Connect (reported as `LWZ_R290`, WPM register map). Ventilation registers (`WpmVentilationValues`, `WpmVentilationParameters`) read only so far; writing the ventilation stages is untested
   * STIEBEL ELTRON WPL-A 13.2 Plus HK 400 with WPMsystem (controller identification 449, software 19.0.5; reported as `WPMsystem`) and WPE extension module (software 503) for heating circuits 4 and 5, ISG WEB 1.6.6
+  * Experimental, read-only: STIEBEL ELTRON WPE-I with WPM G controller (Genesis family) through the ISG, via `pystiebeleltron.wpmg.WpmGStiebelEltronAPI`. Its separate register map (input registers 36001 onwards) was tested on two units, a WPE-I 10 H 400 Plus and a WPE-I 57 Premium H (ISG 12.6.6). The WPM G has no writable settings in this map, and the ISG refreshes its values about every five minutes
 * Network connection to the ISG WEB
 
 ## Installation

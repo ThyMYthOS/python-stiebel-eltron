@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from modbus_connection import ModbusUnit
-from modbus_connection.model import Component, Raw, boolean, gauge, integer
+from modbus_connection.model import Component, Raw, boolean, gauge, integer, uint32
 
 from . import UNAVAILABLE
 from ._components import ControllerComponents
 
-WPMG_INPUT_RANGES = ((6000, 6033), (6099, 6119), (6123, 6127), (7499, 7507), (7599, 7603), (7649, 7652), (7654, 7656), (7659, 7660), (7662, 7662), (7699, 7699), (8999, 9062))
+WPMG_INPUT_RANGES = ((6000, 6033), (6049, 6054), (6099, 6119), (6123, 6127), (7499, 7507), (7599, 7603), (7649, 7652), (7654, 7656), (7659, 7660), (7662, 7662), (7699, 7699), (8999, 9062))
 
 
 class WpmGSystemValues(Component):
@@ -49,11 +49,14 @@ class WpmGSystemValues(Component):
     sg_ready_input_2 = boolean(6031, nan=UNAVAILABLE)
     external_stop_pool_heating = boolean(6032, nan=UNAVAILABLE)
     external_start_brine_pump = boolean(6033, nan=UNAVAILABLE)
+    operating_hours_compressor = uint32(6049, nan=0x80008000, unit="h")
+    operating_hours_dhw = uint32(6051, nan=0x80008000, unit="h")
+    operating_hours_external_additional_heater = uint32(6053, nan=0x80008000, unit="h")
     outside_temperature_averaged = gauge(6099, 0.01, nan=UNAVAILABLE, unit="°C")
     dhw_temperature_weighted = gauge(6100, 0.01, nan=UNAVAILABLE, unit="°C")
-    evaporation_temperature_in_high_pressure_range = gauge(6101, 0.01, nan=UNAVAILABLE, unit="°C")
+    condensation_temperature = gauge(6101, 0.01, nan=UNAVAILABLE, unit="°C")
     condensation_temperature_in_high_pressure_range = gauge(6102, 0.01, nan=UNAVAILABLE, unit="°C")
-    condensation_temperature_in_low_pressure_range = gauge(6103, 0.01, nan=UNAVAILABLE, unit="°C")
+    evaporation_temperature = gauge(6103, 0.01, nan=UNAVAILABLE, unit="°C")
     superheating = gauge(6104, 0.01, nan=UNAVAILABLE, unit="K")
     supercooling = gauge(6105, 0.01, nan=UNAVAILABLE, unit="K")
     pressure_low_pressure_side = gauge(6106, 0.01, nan=UNAVAILABLE, unit="bar")
@@ -71,10 +74,10 @@ class WpmGSystemValues(Component):
     l2_power_consumption = integer(6118, signed=False, nan=UNAVAILABLE, unit="W")
     l3_power_consumption = integer(6119, signed=False, nan=UNAVAILABLE, unit="W")
     set_buffer_cylinder_temperature = gauge(6123, 0.01, nan=UNAVAILABLE, unit="°C")
-    start_delay_active = boolean(6124, nan=UNAVAILABLE)
-    current_output_stage_compressor = integer(6125, signed=False, nan=UNAVAILABLE)
+    start_delay_remaining_time = integer(6124, signed=False, nan=UNAVAILABLE, unit="s")
+    current_output_stage_compressor = gauge(6125, 0.01, nan=UNAVAILABLE)
     current_output_stage_internal_booster_heater = integer(6126, signed=False, nan=UNAVAILABLE)
-    percentage_compressor_speed = integer(6127, signed=False, nan=UNAVAILABLE, unit="%")
+    percentage_compressor_speed = gauge(6127, 0.01, nan=UNAVAILABLE, unit="%")
 
 
 class WpmGSystemState(Component):

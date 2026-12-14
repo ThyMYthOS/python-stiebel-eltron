@@ -208,7 +208,6 @@ class WpmGStiebelEltronAPI:
         self.alarms = WpmGAlarms(unit)
         self._group = ControllerComponents(
             unit,
-            retry_register_start=True,
             required=[
                 self.system_values,
             ],

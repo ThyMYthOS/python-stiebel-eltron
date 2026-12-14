@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from modbus_connection import IllegalDataAddressError, ServerDeviceBusyError
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit
 
-from pystiebeleltron.wpmg import WpmGAlarms, WpmGStiebelEltronAPI, WpmGSystemState, WpmGSystemValues
+from pystiebeleltron.wpmg import WPMG_INPUT_RANGES, WpmGAlarms, WpmGStiebelEltronAPI, WpmGSystemState, WpmGSystemValues
 
 CAPTURE = Path(__file__).parent / "fixtures" / "wpmg_primary_capture.json"
 ALARMS = range(8999, 9063)
@@ -21,8 +22,9 @@ HOURS = {6049: 0, 6050: 2199, 6051: 0, 6052: 1417, 6053: 0, 6054: 14}
 HOURS_FIELDS = {"operating_hours_compressor", "operating_hours_dhw", "operating_hours_external_additional_heater"}
 
 
-def _capture() -> dict:
-    return json.loads(CAPTURE.read_text(encoding="utf-8"))
+def _capture() -> dict[str, Any]:
+    capture: dict[str, Any] = json.loads(CAPTURE.read_text(encoding="utf-8"))
+    return capture
 
 
 class RefusingUnit(MockModbusUnit):
@@ -58,7 +60,7 @@ async def test_public_capture_replays_every_declared_field() -> None:
     }
 
     unit = RefusingUnit()
-    writes = []
+    writes: list[object] = []
     unit.on_write(writes.append)
     api = WpmGStiebelEltronAPI(unit)
     await api.async_update()
@@ -131,7 +133,7 @@ async def test_running_compressor_values_from_the_second_unit() -> None:
 @pytest.mark.asyncio
 async def test_api_is_read_only() -> None:
     unit = RefusingUnit()
-    writes = []
+    writes: list[object] = []
     unit.on_write(writes.append)
     api = WpmGStiebelEltronAPI(unit)
     await api.async_update()
@@ -228,6 +230,15 @@ async def test_later_state_run_refused_drops_the_whole_block() -> None:
     assert api.dropped_optional_components == ("WpmGSystemState",)
     assert all(getattr(api.system_state, name) is None for name in api.system_state.declared_fields)
     assert api.alarms.level_3_notification_heating_circuit_2_temperature is True
+    # No retry from an earlier start: every read stays inside the declared ranges.
+    declared = {address for low, high in WPMG_INPUT_RANGES for address in range(low, high + 1)}
+    assert all(set(range(event.address, event.address + event.count)) <= declared for event in unit.read_events)
+
+    reads_before = len(unit.read_events)
+    await api.async_update()
+    later = {address for event in unit.read_events[reads_before:] for address in range(event.address, event.address + event.count)}
+    assert later.isdisjoint(STATE)
+    assert all(getattr(api.system_state, name) is None for name in api.system_state.declared_fields)
 
 
 @pytest.mark.asyncio
@@ -237,6 +248,13 @@ async def test_both_optional_blocks_refused_in_one_poll() -> None:
     await api.async_update()
     assert api.dropped_optional_components == ("WpmGSystemState", "WpmGAlarms")
     assert api.system_values.brine_inlet_temperature == pytest.approx(23.7)
+    for block in (api.system_state, api.alarms):
+        assert all(getattr(block, name) is None for name in block.declared_fields)
+
+    reads_before = len(unit.read_events)
+    await api.async_update()
+    later = {address for event in unit.read_events[reads_before:] for address in range(event.address, event.address + event.count)}
+    assert later.isdisjoint(range(7499, 9063))
 
 
 @pytest.mark.asyncio

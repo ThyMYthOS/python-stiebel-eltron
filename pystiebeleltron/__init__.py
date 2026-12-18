@@ -98,6 +98,7 @@ class ControllerModel(Enum):
     LWZ = 103
     LWZ_x04_SOL = 104
 
+    WPM_2 = 165
     WPM_3 = 390
     WPM_3i = 391
     WPMsystem = 449
@@ -108,7 +109,7 @@ async def get_controller_model(unit: ModbusUnit) -> ControllerModel:
     """Read the model of the controller.
 
     LWA and LWZ controllers have model ids 103 and 104.
-    WPM controllers have 390, 391 or 449.
+    WPM controllers have 165, 390, 391 or 449.
     A THZ behind an ISG Connect reports 551 (``LWZ_R290``) and, despite the
     name, serves the WPM register map.
 

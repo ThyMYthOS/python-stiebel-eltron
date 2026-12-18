@@ -683,13 +683,13 @@ class WpmExtendedEnergyManagementSettings(Component):
     load_temperature_dhw = gauge(4255, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
     input_mode = integer(4257, signed=False, nan=UNAVAILABLE, writable=whole_in_range(0, 65535))
     power_limit = integer(4258, signed=False, nan=UNAVAILABLE, writable=whole_in_range(0, 65535))
-    load_temperature_hc1_2 = gauge(4271, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
-    load_temperature_hc2_2 = gauge(4272, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
-    load_temperature_hc3 = gauge(4273, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
-    load_temperature_hc4 = gauge(4274, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
-    load_temperature_hc5 = gauge(4275, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
-    load_temperature_buffer = gauge(4276, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
-    load_temperature_dhw_2 = gauge(4277, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(-3276.7, 3276.7))
+    load_temperature_hc1_2 = gauge(4271, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(20, 50))
+    load_temperature_hc2_2 = gauge(4272, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(20, 30))
+    load_temperature_hc3 = gauge(4273, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(20, 30))
+    load_temperature_hc4 = gauge(4274, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(20, 30))
+    load_temperature_hc5 = gauge(4275, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(20, 30))
+    load_temperature_buffer = gauge(4276, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(20, 50))
+    load_temperature_dhw_2 = gauge(4277, 0.1, nan=UNAVAILABLE, unit="°C", writable=in_range(40, 65))
 
 
 class WpmExtendedEnergySystemInformation(Component):

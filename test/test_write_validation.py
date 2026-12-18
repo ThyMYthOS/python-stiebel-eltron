@@ -90,3 +90,31 @@ async def test_a_flag_rejects_a_fraction(mock_modbus_unit: MockModbusUnit) -> No
     with pytest.raises(ValueError, match="is not a whole number"):
         await api.energy_management_settings.write("sg_ready_input_1", 0.9)
     assert mock_modbus_unit.holding[4001] == 1
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("field", "address", "low", "high"),
+    [
+        ("load_temperature_hc1_2", 4271, 20, 50),
+        ("load_temperature_hc2_2", 4272, 20, 30),
+        ("load_temperature_hc3", 4273, 20, 30),
+        ("load_temperature_hc4", 4274, 20, 30),
+        ("load_temperature_hc5", 4275, 20, 30),
+        ("load_temperature_buffer", 4276, 20, 50),
+        ("load_temperature_dhw_2", 4277, 40, 65),
+    ],
+)
+async def test_an_sg_ready_load_temperature_keeps_to_the_range_the_isg_offers(mock_modbus_unit: MockModbusUnit, field: str, address: int, low: int, high: int) -> None:
+    """The manual gives these no range, so 300 °C used to pass for the register's limit."""
+    api = WpmStiebelEltronAPI(mock_modbus_unit)
+    settings = api.extended_energy_management_settings
+
+    for value in (low, high):
+        await settings.write(field, value)
+        assert mock_modbus_unit.holding[address] == value * 10
+
+    for outside in (low - 0.1, high + 0.1, 300):
+        with pytest.raises(ValueError, match="outside the allowed range"):
+            await settings.write(field, outside)
+        assert mock_modbus_unit.holding[address] == high * 10

@@ -1,7 +1,9 @@
 """WPM-2 mappings captured from a WPL 18 cool / ISG 12.2.3 installation."""
 
 import pytest
+from modbus_connection import IllegalDataAddressError
 from modbus_connection.mock import MockModbusConnection
+from modbus_connection.model import Component
 
 from pystiebeleltron import ControllerModel, get_controller_model
 from pystiebeleltron.wpm import WpmStiebelEltronAPI
@@ -19,6 +21,7 @@ async def test_wpm2_factory_map_and_other_models_are_isolated():
             5001: 165,
             515: 231,
             541: 235,
+            542: 358,
             543: 573,
             544: 362,
             546: 1452,
@@ -42,6 +45,7 @@ async def test_wpm2_factory_map_and_other_models_are_isolated():
             3537: 9,
             3539: 9149,
             3542: 6293,
+            3544: 1234,  # Object 1036 must not be interpreted as cooling hours.
             3545: 15,
             3546: 10,
             3547: 84,
@@ -54,11 +58,15 @@ async def test_wpm2_factory_map_and_other_models_are_isolated():
     await api.async_update()
     assert api.system_values.actual_temperature_hk_1 == 23.1
     assert api.system_values.actual_return_temperature == 23.5
+    assert api.system_values.heat_pumps[0].flow_temperature == 35.8
+    assert api.system_values.hot_gas_temperature == 57.3
+    assert api.system_values.low_pressure == 3.62
     assert api.system_values.high_pressure == 14.52
     assert api.system_state.bus_status == -1
     assert api.system_state.operating_status_wpm_3 == 65
     assert api.energy_data.vd_heating_day == 82
     assert api.energy_data.vd_heating_total == 4216
+    assert api.energy_data.vd_dhw_day == 12
     assert api.energy_data.vd_dhw_total == 85968
     assert api.energy_data.nhz_heating_total == 6123
     assert api.energy_data.nhz_dhw_total == 7234
@@ -70,15 +78,73 @@ async def test_wpm2_factory_map_and_other_models_are_isolated():
     assert api.energy_data.vd_dhw == 6293
     assert api.energy_data.vd_cooling is None
     assert api.energy_data.nhz_1 == 15
-    assert api.wpm2_inputs.sg_input_1 == 1
+    assert api.energy_data.nhz_2 == 10
+    assert api.energy_data.nhz_1_2 == 84
+    assert api.sg_physical_inputs.sg_input_1 is True
+    assert api.sg_physical_inputs.sg_input_2 is False
+    assert api.wpm2_inputs is api.sg_physical_inputs
     assert all(event.address < 9000 for event in unit.read_events)
     unit.input[515] = 0x8000
+    unit.input.update({2504: 0x8000, 5002: 2, 5003: 0x8000})
     await api.async_update()
     assert api.system_values.actual_temperature_hk_1 is None
+    assert api.system_state.bus_status is None
+    assert api.sg_physical_inputs.sg_input_1 is None
+    assert api.sg_physical_inputs.sg_input_2 is None
     generic = WpmStiebelEltronAPI(unit)
     await generic.async_update()
     assert generic.energy_data.vd_heating_day is None
     await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_wpm2_read_only_profile(mock_modbus_unit):
+    unit = mock_modbus_unit
+    unit.input.update(dict(enumerate((0x8000, 9328, 0x8000, 0x8000, 6321, 0x8000, 0x8000), 3538)))
+    unit.holding.update(dict(enumerate((3, 240, 230, 55, 240, 230, 55, 0x9000, 0xFF9C, 450, 400, 1, 0xFF9C), 1500)))
+    unit.holding[4000] = 0
+    api = Wpm2StiebelEltronAPI(unit)
+    for component in vars(api).values():
+        if isinstance(component, Component):
+            assert all(not field.writable for field in component._register_fields.values())
+    for name in ("extended_system_parameters", "extended_energy_management_settings", "ventilation_parameters", "ventilation_values", "heating_circuit_4_5_values"):
+        assert getattr(api, name, None) is None
+    assert not hasattr(api.system_parameters, "reset")
+    assert not hasattr(api.system_parameters, "restart_isg")
+    assert not hasattr(api.energy_management_settings, "sg_ready_input_1")
+    raw = await api.async_read_raw()
+    assert set(raw["holding"]) == {*range(1500, 1513), 4000}
+    assert [(e.address, e.count) for e in unit.read_events if e.register_type == "holding"] == [(1500, 13), (4000, 1)]
+    assert api.system_parameters.operating_mode == 3
+    assert api.system_parameters.comfort_temperature_hk_1 == 24
+    assert api.system_parameters.eco_temperature_hk_2 == 23
+    assert api.system_parameters.heating_curve_rise_hk_2 == 0.55
+    assert api.system_parameters.fixed_value_operation is None
+    assert api.system_parameters.dual_mode_temp_hzg == -10
+    assert api.system_parameters.comfort_temperature_dhw == 45
+    assert api.system_parameters.eco_temperature_dhw == 40
+    assert api.energy_management_settings.switch_sg_ready_on_and_off is False
+    assert api.energy_data.vd_heating == 9328
+    assert api.energy_data.vd_dhw == 6321
+    assert api.energy_data.vd_cooling is None
+
+
+@pytest.mark.asyncio
+async def test_wpm2_refused_sg_inputs_are_optional(mock_modbus_unit):
+    unit = mock_modbus_unit
+    unit.input[515] = 304
+    unit.fail_read(5002, IllegalDataAddressError(), register_type="input")
+    api = Wpm2StiebelEltronAPI(unit)
+    await api.async_update()
+    assert api.system_values.actual_temperature_hk_1 == 30.4
+    assert any(e.address == 5002 for e in unit.read_events)
+    assert api.sg_physical_inputs.sg_input_1 is None
+    assert api.sg_physical_inputs.sg_input_2 is None
+    unit.read_events.clear()
+    unit.input[515] = 305
+    await api.async_update()
+    assert api.system_values.actual_temperature_hk_1 == 30.5
+    assert all(e.address + e.count <= 5002 for e in unit.read_events)
 
 
 @pytest.mark.asyncio

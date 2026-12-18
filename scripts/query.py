@@ -32,7 +32,7 @@ from pystiebeleltron.wpm2 import Wpm2StiebelEltronAPI
 from pystiebeleltron.wpm3 import Wpm3StiebelEltronAPI
 from pystiebeleltron.wpm3i import Wpm3iStiebelEltronAPI
 
-Api = WpmStiebelEltronAPI | Wpm3StiebelEltronAPI | Wpm3iStiebelEltronAPI | LwzStiebelEltronAPI
+Api = WpmStiebelEltronAPI | Wpm2StiebelEltronAPI | Wpm3StiebelEltronAPI | Wpm3iStiebelEltronAPI | LwzStiebelEltronAPI
 
 # The API each reported controller model is read with. The model id says which
 # register map the ISG serves, which is not what the name suggests for every

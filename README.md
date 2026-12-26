@@ -23,6 +23,7 @@ You need to have [Python](https://www.python.org) installed.
   * LWZ304
   * Tecalor THZ 7.1 IBC Topline with ISG Connect (reported as `LWZ_R290`, WPM register map). Ventilation registers (`WpmVentilationValues`, `WpmVentilationParameters`) read only so far; writing the ventilation stages is untested
   * STIEBEL ELTRON WPL-A 13.2 Plus HK 400 with WPMsystem (controller identification 449, software 19.0.5; reported as `WPMsystem`) and WPE extension module (software 503) for heating circuits 4 and 5, ISG WEB 1.6.6
+  * Experimental, read-only: STIEBEL ELTRON WPE-I with WPM G controller (Genesis family) through the ISG, via `pystiebeleltron.wpmg.WpmGStiebelEltronAPI`. Its separate register map (input registers 36001 onwards) was tested on two units, a WPE-I 10 H 400 Plus and a WPE-I 57 Premium H (ISG 12.6.6). The WPM G has no writable settings in this map, and the ISG refreshes its values about every five minutes
 * Network connection to the ISG WEB
 
 ## Installation
@@ -56,7 +57,7 @@ The WPM example also demonstrates writing and restoring the DHW comfort temperat
 
 For a read-only WPM library check outside Home Assistant, use `examples/wpm-readonly-check.py` in a separate virtual environment. Select `--family wpm`, `wpm3` or `wpm3i`, and pass `--confirm-read-only`. It performs one poll by default (`--polls` accepts at most three); `--raw` exercises raw reads without printing register values. The output contains package versions, a retry-module fingerprint and request outcomes, excluding host addresses and register values. The wrapper permits only input and holding reads and rejects all write operations. This checks the library, not Home Assistant compatibility.
 
-WPM API polls retry an illegal-address input or holding read at most once from a lower start answered directly in the same register space and poll, when the expanded read fits within 125 registers. Healthy reads and writes are unchanged; LWZ does not opt in. A rejected block costs one failed original request and at most one additional read on every poll. A successful retry does not establish that the target registers exist; unavailable words still decode as `None`.
+WPM API polls retry an illegal-address input or holding read at most once from a lower start answered directly in the same register space and poll, when the expanded read fits within 125 registers. Healthy reads and writes are unchanged; LWZ and WPM G do not opt in. A rejected block costs one failed original request and at most one additional read on every poll. A successful retry does not establish that the target registers exist; unavailable words still decode as `None`.
 
 ## Errors a caller sees
 

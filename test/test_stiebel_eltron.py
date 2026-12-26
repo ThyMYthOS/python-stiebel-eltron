@@ -16,6 +16,7 @@ from pystiebeleltron.lwz import LWZ_HOLDING_RANGES, LWZ_INPUT_RANGES, LwzStiebel
 from pystiebeleltron.wpm import WPM_HOLDING_RANGES, WPM_INPUT_RANGES, WpmStiebelEltronAPI
 from pystiebeleltron.wpm3 import WPM3_HOLDING_RANGES, WPM3_INPUT_RANGES, Wpm3StiebelEltronAPI
 from pystiebeleltron.wpm3i import WPM3I_HOLDING_RANGES, WPM3I_INPUT_RANGES, Wpm3iStiebelEltronAPI
+from pystiebeleltron.wpmg import WPMG_INPUT_RANGES, WpmGStiebelEltronAPI
 
 
 def _seed(unit: MockModbusUnit, *components: Component) -> None:
@@ -47,6 +48,7 @@ def _seed(unit: MockModbusUnit, *components: Component) -> None:
         WPM3I_INPUT_RANGES,
         LWZ_HOLDING_RANGES,
         LWZ_INPUT_RANGES,
+        WPMG_INPUT_RANGES,
     ],
 )
 def test_declared_ranges_are_separated_by_a_real_gap(ranges: tuple[tuple[int, int], ...]) -> None:
@@ -63,11 +65,11 @@ def test_declared_ranges_are_separated_by_a_real_gap(ranges: tuple[tuple[int, in
         assert low > high + 1, f"({low}, ...) touches (..., {high}); they are one readable run"
 
 
-@pytest.mark.parametrize("api_class", [WpmStiebelEltronAPI, Wpm3StiebelEltronAPI, Wpm3iStiebelEltronAPI, LwzStiebelEltronAPI])
+@pytest.mark.parametrize("api_class", [WpmStiebelEltronAPI, Wpm3StiebelEltronAPI, Wpm3iStiebelEltronAPI, LwzStiebelEltronAPI, WpmGStiebelEltronAPI])
 @pytest.mark.asyncio()
 async def test_every_field_sits_inside_a_declared_readable_range(
     mock_modbus_unit: MockModbusUnit,
-    api_class: type[WpmStiebelEltronAPI | Wpm3StiebelEltronAPI | Wpm3iStiebelEltronAPI | LwzStiebelEltronAPI],
+    api_class: type[WpmStiebelEltronAPI | Wpm3StiebelEltronAPI | Wpm3iStiebelEltronAPI | LwzStiebelEltronAPI | WpmGStiebelEltronAPI],
 ) -> None:
     """Every controller's layout must plan against the ranges it declares.
 
@@ -945,3 +947,15 @@ async def test_wpm_without_the_ventilation_registers(mock_modbus_unit: MockModbu
 
     assert api.ventilation_values.supply_air_flow is None
     assert api.ventilation_parameters.ventilation_stage_comfort is None
+
+
+@pytest.mark.parametrize("api_class", [WpmStiebelEltronAPI, Wpm3StiebelEltronAPI, Wpm3iStiebelEltronAPI, LwzStiebelEltronAPI, WpmGStiebelEltronAPI])
+@pytest.mark.asyncio()
+async def test_nothing_is_dropped_when_every_block_answers(
+    mock_modbus_unit: MockModbusUnit,
+    api_class: type[WpmStiebelEltronAPI | Wpm3StiebelEltronAPI | Wpm3iStiebelEltronAPI | LwzStiebelEltronAPI | WpmGStiebelEltronAPI],
+) -> None:
+    api = api_class(mock_modbus_unit)
+    assert api.dropped_optional_components == ()
+    await api.async_update()
+    assert api.dropped_optional_components == ()

@@ -12,6 +12,7 @@ from modbus_connection.mock import MockModbusUnit
 from pystiebeleltron import ControllerModel
 from pystiebeleltron.lwz import LwzStiebelEltronAPI
 from pystiebeleltron.wpm import WpmStiebelEltronAPI
+from pystiebeleltron.wpm2 import Wpm2StiebelEltronAPI
 from pystiebeleltron.wpm3 import Wpm3StiebelEltronAPI
 from pystiebeleltron.wpm3i import Wpm3iStiebelEltronAPI
 
@@ -31,6 +32,7 @@ def test_every_controller_model_has_an_api() -> None:
     [
         (103, LwzStiebelEltronAPI),
         (104, LwzStiebelEltronAPI),
+        (165, Wpm2StiebelEltronAPI),
         (390, Wpm3StiebelEltronAPI),
         (391, Wpm3iStiebelEltronAPI),
         (449, WpmStiebelEltronAPI),

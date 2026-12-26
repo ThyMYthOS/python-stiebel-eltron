@@ -25,6 +25,24 @@ You need to have [Python](https://www.python.org) installed.
   * STIEBEL ELTRON WPL-A 13.2 Plus HK 400 with WPMsystem (controller identification 449, software 19.0.5; reported as `WPMsystem`) and WPE extension module (software 503) for heating circuits 4 and 5, ISG WEB 1.6.6
 * Network connection to the ISG WEB
 
+## Experimental WPM-2 support (model 165)
+
+`Wpm2StiebelEltronAPI` is read-only. It was tested on one WPL 18 cool with
+Modbus enabled locally. Other WPM-2 installations may differ. The profile
+binds system-level readings to HP1 where indicated. Addresses are zero-based.
+
+| Reading | Input registers |
+|---|---|
+| HC1 temperature, HP1 return, HP1 flow, hot gas | 515, 541, 542, 543 (0.1 °C) |
+| HP1 low and high pressure | 544, 546 (0.01 bar) |
+| Operating status, signed CAN status | 2502, 2504 |
+| HP1 heat produced and electricity consumed | 3522-3531, 3532-3537 (kWh) |
+| Compressor heating and DHW, booster runtimes | 3539, 3542, 3545-3547 (h) |
+| Optional physical SG inputs | 5002, 5003 |
+
+Holding registers 1500-1512 and 4000 provide readbacks only. Compressor
+cooling hours are unavailable on the tested register map.
+
 ## Installation
 The package is available in the [Python Package Index](https://pypi.python.org/).
 
